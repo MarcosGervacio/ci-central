@@ -24,16 +24,25 @@ jobs:
       - name: Compilar la API
         run: npm run build
 
+      - name: Configurar Docker Buildx
+        uses: docker/setup-buildx-action@v4.4.1
+
+      - name: Generar etiqueta
+        id: meta
+        uses: docker/metadata-action@v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/${{ inputs.image_name }}
+          tags: type=sha,format=long
+
       - name: Construir imagen local
         uses: docker/build-push-action@v7.4.0
         with:
           context: .
           load: true
           push: false
-          tags: local:ci
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
+          provenance: false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
 
       - name: Escanear imagen con Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -41,7 +50,7 @@ jobs:
           TRIVY_IMAGE_SRC: docker
         with:
           version: v0.77.0
-          image-ref: local:ci
+          image-ref: ${{ steps.meta.outputs.tags }}
           scanners: vuln
           severity: CRITICAL
           exit-code: '1'
@@ -53,14 +62,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Publicar imagen con el SHA del commit
-        env:
-          NOMBRE: ${{ inputs.image_name }}
-        run: |
-          imagen="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$NOMBRE:sha-$GITHUB_SHA"
-          docker tag local:ci "$imagen"
-          docker push "$imagen"
-          echo "$imagen" >> "$GITHUB_STEP_SUMMARY"
+      - name: Publicar imagen en GHCR
+        run: docker push "${{ steps.meta.outputs.tags }}"
 
   despliegue-simulado:
     needs: ci
